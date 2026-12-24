@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Our Tasks</title>
+<meta name="claude:search" content="A shared daily checklist for two people. Each ticks their own box every day and sees who has done each task. Colored task cards with Arabic text support, similar to a habit tracker's dailies list.">
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--ink:#33303a;--mute:#726e7c;--bar:#e3e1e6;--p:#6b35c9;--todo:#ff944c;--done:#8a8592;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1b1a20;--card:#29272f;--ink:#eeecf2;--mute:#aaa6b4;--bar:#35323d;--p:#b794ff;--todo:#d9742f;--done:#5d5867;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1b1a20;--card:#29272f;--ink:#eeecf2;--mute:#aaa6b4;--bar:#35323d;--p:#b794ff;--todo:#d9742f;--done:#5d5867;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:14px 10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}
+h1 span{font-size:13px;background:var(--p);color:var(--bg);border-radius:20px;padding:2px 9px;vertical-align:middle}
+button{font:inherit;border:0;background:none;color:inherit;cursor:pointer;padding:8px}
+nav button.on{color:var(--p);font-weight:700;border-bottom:2px solid var(--p)}
+form{display:flex;flex-wrap:wrap;gap:6px;background:var(--bar);padding:8px;margin:8px 0;border-radius:4px}
+input{flex:1 1 160px;min-width:0;font:inherit;padding:8px;border:0;border-radius:4px;background:var(--card);color:var(--ink)}
+.go{background:var(--p);color:var(--bg);border-radius:4px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;background:var(--card);margin-bottom:3px;border-radius:5px;overflow:hidden;min-height:72px}
+.box{width:48px;flex:none;background:var(--todo);display:flex;justify-content:center;padding:14px 0}
+.box i{width:28px;height:28px;border-radius:3px;background:#fff8;font-style:normal;font-weight:700;color:#222;line-height:28px}
+.body{flex:1;min-width:0;text-align:start;padding:10px 12px;overflow-wrap:anywhere}
+.body div,.body small{display:block}
+small{color:var(--mute)}
+li.mine .box{background:var(--done)}
+li.mine .title{color:var(--mute)}
+.who{color:var(--p)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Dailies <span id="count">0</span></h1>
+<nav><button data-f="all" class="on">All</button><button data-f="due">Due</button><button data-f="done">Done</button></nav></header>
+<p id="status">Loading your list…</p>
+<form id="who" hidden><input id="name" placeholder="Your first name" maxlength="20" dir="auto" required><button class="go">Save name</button></form>
+<div id="app" hidden>
+<form id="edit"><input id="text" placeholder="Add a Daily" maxlength="140" dir="auto" required><input id="note" placeholder="Note (optional)" maxlength="300" dir="auto"><button class="go" id="save">Add</button><button type="button" id="del" hidden>Delete</button><button type="button" id="cancel" hidden>Cancel</button></form>
+<ul id="list"></ul>
+<button id="me"></button>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const read=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}};
+const keep=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let me=read('name'),dev=read('dev'),db,tasks=[],marks=[],filter='all',editing='',day='',stop;
+if(!dev){dev=Math.random().toString(36).slice(2,8);keep('dev',dev)}
+const today=()=>new Date().toLocaleDateString('en-CA');
+function fail(){$('status').hidden=false;$('status').textContent='That didn’t save or load. Check your connection and that you have permission to edit this list.'}
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function screen(){$('who').hidden=!!me;$('app').hidden=!me||!db;$('me').textContent='You are '+me+' (change)'}
+function reset(){editing='';$('edit').reset();$('save').textContent='Add';$('del').hidden=$('cancel').hidden=true;$('del').textContent='Delete'}
+function draw(){
+ const rows=tasks.map(t=>{const m=marks.filter(x=>x.task===t.id);return{t,m,mine:m.find(x=>x.dev===dev)}});
+ $('count').textContent=rows.filter(r=>!r.mine).length;
+ $('list').replaceChildren(...rows.filter(r=>filter==='all'||(filter==='done')===!!r.mine).map(({t,m,mine})=>{
+  const li=el('li','',mine?'mine':''),box=el('button','','box'),body=el('button','','body');
+  box.append(el('i',mine?'✓':''));box.setAttribute('aria-label',(mine?'Untick ':'Tick ')+t.text);
+  box.onclick=()=>{const d=db.doc('marks/'+day+'_'+t.id+'_'+dev);(mine?d.delete():d.set({day,task:t.id,dev,name:me})).catch(fail)};
+  const title=el('div',t.text,'title');title.dir='auto';body.append(title);
+  if(t.note){const n=el('small',t.note);n.dir='auto';body.append(n)}
+  if(m.length)body.append(el('small','✓ '+m.map(x=>x.name).join(', '),'who'));
+  body.onclick=()=>{editing=t.id;$('text').value=t.text;$('note').value=t.note||'';$('save').textContent='Save';$('del').hidden=$('cancel').hidden=false;$('edit').scrollIntoView()};
+  li.append(box,body);return li;
+ }));
+}
+function watchDay(){
+ if(day===today())return;day=today();marks=[];if(stop)stop();
+ stop=db.collection('marks').where('day','==',day).onSnapshot(q=>{marks=q.docs.map(d=>d.data());draw()},fail);
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('nav button').forEach(x=>x.className=x===b?'on':'');draw()});
+$('who').onsubmit=e=>{e.preventDefault();me=$('name').value.trim();if(!me)return;keep('name',me);screen();draw()};
+$('me').onclick=()=>{$('name').value=me;me='';screen()};
+$('edit').onsubmit=e=>{e.preventDefault();const data={text:$('text').value.trim(),note:$('note').value.trim()};if(!data.text)return;
+ (editing?db.doc('tasks/'+editing).update(data):db.doc('tasks/t'+Date.now()+dev).set({...data,at:Date.now()})).catch(fail);reset()};
+$('cancel').onclick=reset;
+$('del').onclick=()=>{if($('del').textContent==='Delete'){$('del').textContent='Confirm delete';return}db.doc('tasks/'+editing).delete().catch(fail);reset()};
+screen();
+(async()=>{
+ db=window.claude?await window.claude.use('db'):null;
+ if(!db){$('status').textContent='Sign in to Claude to open the shared list.';return}
+ screen();watchDay();
+ db.collection('tasks').onSnapshot(q=>{
+  tasks=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>a.at-b.at);
+  $('status').textContent='No tasks yet. Add your first one.';$('status').hidden=!!tasks.length;draw();
+ },fail);
+ setInterval(watchDay,60000);
+ document.addEventListener('visibilitychange',watchDay);
+})();
+</script>
+</body>
+</html>
