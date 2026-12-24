@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Our Tasks</title>
+<meta name="claude:search" content="A shared daily checklist for two people. Each ticks their own box every day and sees who has done each task. Colored task cards with Arabic text support, similar to a habit tracker's dailies list.">
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--ink:#33303a;--mute:#726e7c;--bar:#e3e1e6;--p:#6b35c9;--todo:#ff944c;--done:#8a8592;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1b1a20;--card:#29272f;--ink:#eeecf2;--mute:#aaa6b4;--bar:#35323d;--p:#b794ff;--todo:#d9742f;--done:#5d5867;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1b1a20;--card:#29272f;--ink:#eeecf2;--mute:#aaa6b4;--bar:#35323d;--p:#b794ff;--todo:#d9742f;--done:#5d5867;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:14px 10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font-size:24px;margin:0}
+h1 span{font-size:13px;background:var(--p);color:var(--bg);border-radius:20px;padding:2px 9px;vertical-align:middle}
+button{font:inherit;border:0;background:none;color:inherit;cursor:pointer;padding:8px}
+nav button.on{color:var(--p);font-weight:700;border-bottom:2px solid var(--p)}
+form{display:flex;flex-wrap:wrap;gap:6px;background:var(--bar);padding:8px;margin:8px 0;border-radius:4px}
+input{flex:1 1 160px;min-width:0;font:inherit;padding:8px;border:0;border-radius:4px;background:var(--card);color:var(--ink)}
+.go{background:var(--p);color:var(--bg);border-radius:4px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;background:var(--card);margin-bottom:3px;border-radius:5px;overflow:hidden;min-height:72px}
+.box{width:48px;flex:none;background:var(--todo);display:flex;justify-content:center;padding:14px 0}
+.box i{width:28px;height:28px;border-radius:3px;background:#fff8;font-style:normal;font-weight:700;color:#222;line-height:28px}
+.body{flex:1;min-width:0;text-align:start;padding:10px 12px;overflow-wrap:anywhere}
+.body div,.body small{display:block}
+small{color:var(--mute)}
+li.mine .box{background:var(--done)}
+li.mine .title{color:var(--mute)}
+.who{color:var(--p)}
+select{font:inherit;padding:8px;border:0;border-radius:4px;background:var(--card);color:var(--ink)}
+nav{display:flex;width:100%;justify-content:space-between}
+h2{font-size:15px;margin:14px 0 6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Dailies <span id="count">0</span></h1><nav id="week"></nav></header>
+<p id="status">Loading your list…</p>
+<form id="who" hidden><input id="name" placeholder="Your first name" maxlength="20" dir="auto" required><button class="go">Save name</button></form>
+<div id="app" hidden>
+<form id="edit"><input id="text" placeholder="Add a Daily" maxlength="140" dir="auto" required><input id="note" placeholder="Note (optional)" maxlength="300" dir="auto"><select id="cat"><option value="">No category</option></select><button class="go" id="save">Add</button><button type="button" id="del" hidden>Delete</button><button type="button" id="cancel" hidden>Cancel</button></form>
+<ul id="list"></ul>
+<button id="me"></button>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const read=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}};
+const keep=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let me=read('name'),dev=read('dev'),db,tasks=[],marks=[],filter='all',editing='',day='',stop;
+if(!dev){dev=Math.random().toString(36).slice(2,8);keep('dev',dev)}
+const CATS=[['المهام المنزلية','#f28c38'],['العناية الشخصية','#e86a9a'],['العبادات','#35a46f'],['اللغات','#4a86e8'],['الهوايات','#9b6ad6']];
+const DAYS=[[1,'الإثنين'],[2,'الثلاثاء'],[3,'الأربعاء'],[4,'الخميس'],[5,'الجمعة'],[6,'السبت'],[0,'الأحد']];
+CATS.forEach(([n],i)=>$('cat').add(new Option(n,i)));
+let sel=new Date().getDay(),week={},followToday=true;
+const today=()=>new Date().toLocaleDateString('en-CA');
+const dateOf=d=>{const x=new Date();x.setDate(x.getDate()+((d+6)%7)-((x.getDay()+6)%7));return x.toLocaleDateString('en-CA')};
+function fail(){$('status').hidden=false;$('status').textContent='That didn’t save or load. Check your connection and that you have permission to edit this list.'}
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function screen(){$('who').hidden=!!me;$('app').hidden=!me||!db;$('me').textContent='You are '+me+' (change)'}
+function alertDays(){$('status').hidden=false;$('status').textContent='Choose at least one day.'}
+function reset(){editing='';$('edit').reset();$('save').textContent='Add';$('del').hidden=$('cancel').hidden=true;$('del').textContent='Delete'}
+function draw(){
+ $('week').replaceChildren(...DAYS.map(([v,n])=>{const b=el('button',n,v===sel?'on':'');b.onclick=()=>{sel=v;followToday=v===new Date().getDay();reset();watchDay();draw()};return b}));
+ const items=Object.entries(week['d'+sel]||{}).filter(([,t])=>t).sort(([a,x],[b,y])=>(x.c===''?9:x.c)-(y.c===''?9:y.c)||a.localeCompare(b));
+ const out=[];let last,left=0;
+ for(const [id,t] of items){
+  const m=marks.filter(x=>x.task===sel+id),mine=m.find(x=>x.dev===dev),c=CATS[t.c];
+  if(!mine)left++;
+  if(c&&t.c!==last){const h=el('h2',c[0]);h.dir='auto';h.style.color=c[1];out.push(h)}last=t.c;
+  const li=el('li','',mine?'mine':''),box=el('button','','box'),body=el('button','','body');
+  box.append(el('i',mine?'✓':''));box.setAttribute('aria-label',(mine?'Untick ':'Tick ')+t.t);if(c&&!mine)box.style.background=c[1];
+  box.onclick=()=>{const d=db.doc('marks/'+day+'_'+sel+id+'_'+dev);(mine?d.delete():d.set({day,task:sel+id,dev,name:me})).catch(fail)};
+  const title=el('div',t.t);title.dir='auto';body.append(title);
+  if(t.n){const n=el('small',t.n);n.dir='auto';body.append(n)}
+  if(m.length)body.append(el('small','✓ '+m.map(x=>x.name).join(', '),'who'));
+  body.onclick=()=>{editing=id;$('text').value=t.t;$('note').value=t.n||'';$('cat').value=t.c;$('save').textContent='Save';$('del').hidden=$('cancel').hidden=false;$('edit').scrollIntoView()};
+  li.append(box,body);out.push(li);
+ }
+ $('count').textContent=left;$('list').replaceChildren(...out);
+}
+function watchDay(){
+ if(followToday)sel=new Date().getDay();if(day===dateOf(sel))return;
+ day=dateOf(sel);marks=[];draw();if(stop)stop();
+ stop=db.collection('marks').where('day','==',day).onSnapshot(q=>{marks=q.docs.map(d=>d.data());draw()},fail);
+}
+$('who').onsubmit=e=>{e.preventDefault();me=$('name').value.trim();if(!me)return;keep('name',me);screen();draw()};
+$('me').onclick=()=>{$('name').value=me;me='';screen()};
+const put=(id,value)=>db.doc('week/d'+sel).update({[id]:value}).catch(fail);
+$('edit').onsubmit=e=>{e.preventDefault();const t=$('text').value.trim();if(!t)return;
+ put(editing||'i'+Date.now()+dev,{t,n:$('note').value.trim(),c:$('cat').value===''?'':+$('cat').value});reset()};
+$('cancel').onclick=reset;
+$('del').onclick=()=>{if($('del').textContent==='Delete'){$('del').textContent='Confirm delete';return}put(editing,null);reset()};
+screen();
+(async()=>{
+ db=window.claude?await window.claude.use('db'):null;
+ if(!db){$('status').textContent='Sign in to Claude to open the shared list.';return}
+ screen();watchDay();
+ db.collection('week').onSnapshot(q=>{
+  week=Object.fromEntries(q.docs.map(d=>[d.id,d.data()]));$('status').hidden=true;draw();
+ },fail);
+ setInterval(watchDay,60000);
+ document.addEventListener('visibilitychange',watchDay);
+})();
+</script>
+</body>
+</html>
